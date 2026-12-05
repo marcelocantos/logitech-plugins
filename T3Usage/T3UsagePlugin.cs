@@ -136,7 +136,7 @@ public sealed class LiveUsage : PluginDynamicCommand
     protected override bool OnUnload() { Host.Changed -= Redraw; return true; }
     private void Redraw() => ActionImageChanged();
 
-    protected override string GetCommandDisplayName(string parameter, PluginImageSize size) => "";
+    protected override string GetCommandDisplayName(string parameter, PluginImageSize size) => "\u200B";
 
     protected override BitmapImage GetCommandImage(string parameter, PluginImageSize size) =>
         UsageImage.Render(size, Host.State);
