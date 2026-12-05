@@ -139,7 +139,7 @@ public sealed class LiveMeter : PluginDynamicCommand
 
 public sealed class LoadmonFolder : PluginDynamicFolder
 {
-    private static readonly string[] Keys = ["back", "0", "1", "2", "3", "culprit0", "culprit1", "culprit2", "window"];
+    private static readonly string[] Keys = ["0", "1", "2", "3", "culprit0", "culprit1", "culprit2", "window"];
     private LoadmonConsolePlugin Host => (LoadmonConsolePlugin)Plugin;
 
     public LoadmonFolder()
@@ -169,7 +169,8 @@ public sealed class LoadmonFolder : PluginDynamicFolder
 
     public override bool Deactivate() { Host.FolderActive = false; return true; }
     public override PluginDynamicFolderNavigation GetNavigationArea(DeviceType device) => PluginDynamicFolderNavigation.EncoderArea;
-    public override IEnumerable<string> GetButtonPressActionNames(DeviceType device) => Keys.Select(CreateCommandName);
+    public override IEnumerable<string> GetButtonPressActionNames(DeviceType device) =>
+        Keys.Select(CreateCommandName).Prepend(NavigateUpActionName);
     public override IEnumerable<string> GetEncoderRotateActionNames(DeviceType device) => [CreateAdjustmentName("window")];
     public override string GetButtonDisplayName(PluginImageSize size) => "";
     public override BitmapImage GetButtonImage(PluginImageSize size) => KeyImage.Meter(size, Host.Meter);
@@ -177,7 +178,6 @@ public sealed class LoadmonFolder : PluginDynamicFolder
     public override string GetCommandDisplayName(string parameter, PluginImageSize size)
     {
         parameter = Slot(parameter);
-        if (parameter == "back") return "Back";
         if (parameter == "window") return (LoadmonConsolePlugin.Windows[Host.WindowIndex] / 60) + " min";
         if (CulpritIndex(parameter) is int index && index >= 0)
             return Host.Culprits.ElementAtOrDefault(index)?.Name ?? "—";
@@ -190,8 +190,7 @@ public sealed class LoadmonFolder : PluginDynamicFolder
     public override void RunCommand(string parameter)
     {
         parameter = Slot(parameter);
-        if (parameter == "back") Close();
-        else if (parameter == "window") ApplyAdjustment("window", 1);
+        if (parameter == "window") ApplyAdjustment("window", 1);
         else if (Host.Culprits.ElementAtOrDefault(CulpritIndex(parameter)) is ProcessEntry process)
             LoadmonConsolePlugin.Open("focus?pid=" + process.Pid.ToString(CultureInfo.InvariantCulture));
         else if (int.TryParse(parameter, out _)) LoadmonConsolePlugin.Open("open");
