@@ -71,6 +71,7 @@ internal static class UsageImage
         int gap = Math.Max(2, image.Width / 24);
         int labelHeight = image.Height / 6;
         int labelInset = Math.Max(2, image.Height / 28);
+        const int separatorHeight = 3;
         int tracksWidth = image.Width - 2 * margin - (Groups.Length - 1) * gap;
         int standardIconSize = tracksWidth / SlotCount;
         int top = margin + image.Width / 6 - standardIconSize;
@@ -81,7 +82,7 @@ internal static class UsageImage
         int geminiSize = (int)Math.Round(standardIconSize * standardRadius / geminiRadius);
         int grokSize = (int)Math.Ceiling(standardIconSize * standardRadius / grokRadius);
         int iconRowHeight = geminiSize;
-        int bottom = image.Height - margin - iconRowHeight - labelHeight;
+        int bottom = image.Height - margin - iconRowHeight - separatorHeight - labelHeight;
         int trackHeight = bottom - top;
 
         int slotIndex = 0;
@@ -135,8 +136,10 @@ internal static class UsageImage
                 "xai" => grokSize,
                 _ => standardIconSize,
             };
+            int separatorY = bottom + labelHeight + 1;
+            image.FillRectangle(left, separatorY, X(slotIndex) - left, 1, new BitmapColor(137, 148, 169));
             int iconX = left + (X(slotIndex) - left - iconSize + 1) / 2;
-            int iconY = bottom + labelHeight + (iconRowHeight - iconSize + 1) / 2;
+            int iconY = bottom + labelHeight + separatorHeight + (iconRowHeight - iconSize + 1) / 2;
             image.DrawImage(Icons.Value[groupIndex], iconX, iconY, iconSize, iconSize);
         }
         return image.ToImage();
