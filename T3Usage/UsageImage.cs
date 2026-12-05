@@ -94,7 +94,7 @@ internal static class UsageImage
                 int x = X(slotIndex);
                 var meter = meters[slotIndex++];
                 int width = X(slotIndex) - x;
-                var track = slotIndex % 2 == 0 ? new BitmapColor(55, 60, 73) : new BitmapColor(44, 49, 61);
+                var track = new BitmapColor(69, 74, 87);
                 image.FillRectangle(x, top, width, trackHeight, track);
                 var color = meter.Band switch
                 {
