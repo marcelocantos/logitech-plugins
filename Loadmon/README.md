@@ -1,0 +1,32 @@
+# Loadmon Console
+
+A universal Logitech Actions SDK plugin for the MX Creative Console. It reads
+Loadmon's loopback API and draws one hour of the four menu-bar metrics at
+the requested key resolution. The dashboard key uses a logarithmic time
+axis with marks at 10 and 1 minute. The Loadmon dashboard action enters a nine-key dynamic folder
+with Back, four meters, three culprit slots, and a time-window key. The dial
+changes the culprit window. A separate Live meter action opens the panel.
+
+## Local build and install
+
+Use Logi Options+ with Logi Plugin Service 6.4 or later and a .NET SDK that
+can target .NET 10. Start the Loadmon API and the Loadmon app with URL
+handling for `open`, `focus`, and `window`.
+
+```sh
+dotnet build -c Release
+logiplugintool pack bin/Release bin/LoadmonConsole.lplug4
+logiplugintool verify bin/LoadmonConsole.lplug4
+```
+
+The NuGet tool ID is `LogiPluginTool`. For development, enable developer
+mode in Logi Plugin Service and create LoadmonConsole.link in
+the Logi Plugin Service Plugins directory under your user Library.
+Its contents should be the absolute path to this checkout's bin/Release
+directory, with a trailing slash. Reload the plugin with
+`open loupedeck:plugin/LoadmonConsole/reload`.
+
+In the General keypad profile, place **Loadmon dashboard** on an empty key.
+Check that the entry key updates before pressing it. The press should show
+Loadmon and enter the folder. Test a culprit key, the dial and Back. If the
+folder entry image stays static, place **Live meter** alongside the folder.
