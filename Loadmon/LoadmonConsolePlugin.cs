@@ -350,7 +350,7 @@ public sealed class LoadmonFolder : PluginDynamicFolder
     public override void RunCommand(string parameter)
     {
         parameter = Slot(parameter);
-        if (parameter == "window") ApplyAdjustment("window", 1);
+        if (parameter == "window") SetWindow((Host.WindowIndex + 1) % LoadmonConsolePlugin.Windows.Length);
         else if (parameter == "graph") _ = Host.Open("open");
         else if (Host.Culprits.ElementAtOrDefault(CulpritIndex(parameter)) is { } workload)
         {
@@ -366,8 +366,13 @@ public sealed class LoadmonFolder : PluginDynamicFolder
     public override void ApplyAdjustment(string parameter, int diff)
     {
         if (Slot(parameter) != "window" || diff == 0) return;
-        Host.WindowIndex = Math.Clamp(Host.WindowIndex + Math.Sign(diff), 0, LoadmonConsolePlugin.Windows.Length - 1);
-        _ = Host.Open("window?seconds=" + LoadmonConsolePlugin.Windows[Host.WindowIndex]);
+        SetWindow(Math.Clamp(Host.WindowIndex + Math.Sign(diff), 0, LoadmonConsolePlugin.Windows.Length - 1));
+    }
+
+    private void SetWindow(int index)
+    {
+        Host.WindowIndex = index;
+        _ = Host.Open("window?seconds=" + LoadmonConsolePlugin.Windows[index]);
         CommandImageChanged("window");
         AdjustmentValueChanged("window");
     }
