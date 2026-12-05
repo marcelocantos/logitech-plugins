@@ -16,5 +16,6 @@
   </ItemGroup>
   <Target Name="CopyMetadata" AfterTargets="Build">
     <Copy SourceFiles="metadata/LoupedeckPackage.yaml;metadata/Icon256x256.png" DestinationFolder="$(OutputPath)../metadata" />
+    <Copy SourceFiles="icontemplates/Loupedeck.T3UsagePlugin.LiveUsage.ict" DestinationFolder="$(OutputPath)../icontemplates" />
   </Target>
 </Project>
