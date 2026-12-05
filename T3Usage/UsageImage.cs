@@ -16,7 +16,7 @@ internal static class UsageImage
         new("codex", "openai", [new("weekly", "", "w")]),
         new("grok", "xai", [new("weekly", "", "w")]),
         new("cursor", "cursor", [new("monthly", "", "m")]),
-        new("antigravity", "gemini", [new("session", "Gem 5h", "h"), new("weekly", "Gem Wk", "w")]),
+        new("antigravity", "gemini", [new("session", "Gem 5h", "5"), new("weekly", "Gem Wk", "w")]),
     ];
 
     private static readonly int SlotCount = Groups.Sum(group => group.Slots.Length);
@@ -66,10 +66,12 @@ internal static class UsageImage
         int margin = Math.Max(2, image.Width / 20);
         int gap = Math.Max(2, image.Width / 24);
         int labelHeight = image.Height / 6;
-        int iconSize = image.Width / 6;
-        int bottom = image.Height - margin - iconSize - labelHeight;
-        int trackHeight = bottom - margin;
         int tracksWidth = image.Width - 2 * margin - (Groups.Length - 1) * gap;
+        // Size the footer to a single track and spend the recovered height above the bars.
+        int iconRowHeight = tracksWidth / SlotCount;
+        int top = margin + image.Width / 6 - iconRowHeight;
+        int bottom = image.Height - margin - iconRowHeight - labelHeight;
+        int trackHeight = bottom - top;
 
         int slotIndex = 0;
         for (int groupIndex = 0; groupIndex < Groups.Length; groupIndex++)
@@ -83,7 +85,7 @@ internal static class UsageImage
                 var meter = meters[slotIndex++];
                 int width = X(slotIndex) - x;
                 var track = slotIndex % 2 == 0 ? new BitmapColor(55, 60, 73) : new BitmapColor(44, 49, 61);
-                image.FillRectangle(x, margin, width, trackHeight, track);
+                image.FillRectangle(x, top, width, trackHeight, track);
                 var color = meter.Band switch
                 {
                     "hot" or "exhausted" => new BitmapColor(239, 68, 68),
@@ -94,7 +96,7 @@ internal static class UsageImage
                     _ => new BitmapColor(137, 148, 169),
                 };
                 if (meter.Band == "exhausted")
-                    image.DrawRectangle(x, margin, width - 1, trackHeight - 1, color);
+                    image.DrawRectangle(x, top, width - 1, trackHeight - 1, color);
                 else if (meter.Used is int used && used > 0)
                 {
                     int fill = Math.Max(1, (int)Math.Round(trackHeight * used / 100.0));
@@ -104,14 +106,16 @@ internal static class UsageImage
                 if (meter.Elapsed is int elapsed)
                 {
                     float radius = Math.Min(width / 3f, image.Width / 42f);
-                    float y = Math.Clamp(bottom - trackHeight * elapsed / 100f, margin + radius, bottom - radius);
+                    float y = Math.Clamp(bottom - trackHeight * elapsed / 100f, top + radius, bottom - radius);
                     image.FillCircle(x + width / 2f, y, radius, BitmapColor.White);
                 }
                 image.DrawText(slot.Label, x, bottom, width, labelHeight, BitmapColor.White, labelHeight - 2);
             }
-            int iconWidth = Math.Min(iconSize, X(slotIndex) - left);
-            int iconX = (left + X(slotIndex) - iconWidth) / 2;
-            image.DrawImage(Icons.Value[groupIndex], iconX, bottom + labelHeight, iconWidth, iconWidth);
+            // The starburst and sparkle fill their source canvases, so draw them a little smaller.
+            int iconSize = group.Icon is "anthropic" or "gemini" ? iconRowHeight - 1 : iconRowHeight;
+            int iconX = left + (X(slotIndex) - left - iconSize + 1) / 2;
+            int iconY = bottom + labelHeight + (iconRowHeight - iconSize + 1) / 2;
+            image.DrawImage(Icons.Value[groupIndex], iconX, iconY, iconSize, iconSize);
         }
         return image.ToImage();
     }
