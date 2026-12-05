@@ -71,9 +71,14 @@ internal static class UsageImage
         int gap = Math.Max(2, image.Width / 24);
         int labelHeight = image.Height / 6;
         int tracksWidth = image.Width - 2 * margin - (Groups.Length - 1) * gap;
-        // Size the footer to a single track and spend the recovered height above the bars.
-        int iconRowHeight = tracksWidth / SlotCount;
-        int top = margin + image.Width / 6 - iconRowHeight;
+        int standardIconSize = tracksWidth / SlotCount;
+        int top = margin + image.Width / 6 - standardIconSize;
+        // Match the alpha-weighted RMS radius of each mark to the other three
+        // at their standard size. These radii are measured in the 96px assets.
+        const double standardRadius = 34.17, anthropicRadius = 30.46, geminiRadius = 22.19;
+        int anthropicSize = (int)Math.Round(standardIconSize * standardRadius / anthropicRadius);
+        int geminiSize = (int)Math.Round(standardIconSize * standardRadius / geminiRadius);
+        int iconRowHeight = geminiSize;
         int bottom = image.Height - margin - iconRowHeight - labelHeight;
         int trackHeight = bottom - top;
 
@@ -120,8 +125,12 @@ internal static class UsageImage
                 }
                 image.DrawText(slot.Label, x, bottom, width, labelHeight, BitmapColor.White, labelHeight - 2);
             }
-            // The starburst and sparkle fill their source canvases, so draw them a little smaller.
-            int iconSize = group.Icon is "anthropic" or "gemini" ? iconRowHeight - 1 : iconRowHeight;
+            int iconSize = group.Icon switch
+            {
+                "anthropic" => anthropicSize,
+                "gemini" => geminiSize,
+                _ => standardIconSize,
+            };
             int iconX = left + (X(slotIndex) - left - iconSize + 1) / 2;
             int iconY = bottom + labelHeight + (iconRowHeight - iconSize + 1) / 2;
             image.DrawImage(Icons.Value[groupIndex], iconX, iconY, iconSize, iconSize);
