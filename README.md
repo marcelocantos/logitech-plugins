@@ -1,8 +1,9 @@
 # Loadmon Console
 
 A universal Logitech Actions SDK plugin for the MX Creative Console. It reads
-Loadmon's loopback API and draws the menu-bar meters at the requested key
-resolution. The Loadmon dashboard action enters a nine-key dynamic folder
+Loadmon's loopback API and draws one hour of the four menu-bar metrics at
+the requested key resolution. The dashboard key uses a logarithmic time
+axis with marks at 10 and 1 minute. The Loadmon dashboard action enters a nine-key dynamic folder
 with Back, four meters, three culprit slots, and a time-window key. The dial
 changes the culprit window. A separate Live meter action opens the panel.
 
