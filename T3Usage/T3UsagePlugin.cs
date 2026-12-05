@@ -129,14 +129,17 @@ internal sealed record KeyState(string Status, Meter[]? Meters = null)
 
 public sealed class LiveUsage : PluginDynamicCommand
 {
-    public LiveUsage() : base("Live usage", "Show plan usage and open T3 Usage charts", "T3 Usage") { }
+    public LiveUsage() : base("Live usage", "Show plan usage and open T3 Usage charts", "T3 Usage")
+    {
+        SetWidget(true);
+    }
 
     private T3UsagePlugin Host => (T3UsagePlugin)Plugin;
     protected override bool OnLoad() { Host.Changed += Redraw; return true; }
     protected override bool OnUnload() { Host.Changed -= Redraw; return true; }
     private void Redraw() => ActionImageChanged();
 
-    protected override string GetCommandDisplayName(string parameter, PluginImageSize size) => "\u200B";
+    protected override string GetCommandDisplayName(string parameter, PluginImageSize size) => "";
 
     protected override BitmapImage GetCommandImage(string parameter, PluginImageSize size) =>
         UsageImage.Render(size, Host.State);
