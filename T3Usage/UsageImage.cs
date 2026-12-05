@@ -136,7 +136,7 @@ internal static class UsageImage
                 "xai" => grokSize,
                 _ => standardIconSize,
             };
-            int separatorY = bottom + labelHeight + 1;
+            int separatorY = bottom + labelHeight - 1;
             image.FillRectangle(left, separatorY, X(slotIndex) - left, 1, new BitmapColor(137, 148, 169));
             int iconX = left + (X(slotIndex) - left - iconSize + 1) / 2;
             int iconY = bottom + labelHeight + separatorHeight + (iconRowHeight - iconSize + 1) / 2;
