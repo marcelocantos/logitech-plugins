@@ -207,6 +207,7 @@ public sealed class LiveMeter : PluginDynamicCommand
 
 public sealed class LoadmonFolder : PluginDynamicFolder
 {
+    private const string FolderEntryAction = "#DynamicFolder";
     private static readonly string[] Keys = ["0", "1", "2", "3", "culprit0", "culprit1", "culprit2", "window"];
     private LoadmonConsolePlugin Host => (LoadmonConsolePlugin)Plugin;
 
@@ -222,7 +223,7 @@ public sealed class LoadmonFolder : PluginDynamicFolder
 
     private void Redraw()
     {
-        Plugin.OnActionImageChanged(Name, null, true);
+        Plugin.OnActionImageChanged(FolderEntryAction, Name, false);
         if (Host.FolderActive)
             foreach (string key in Keys) CommandImageChanged(key);
     }
@@ -241,7 +242,12 @@ public sealed class LoadmonFolder : PluginDynamicFolder
         Keys.Select(CreateCommandName).Prepend(NavigateUpActionName);
     public override IEnumerable<string> GetEncoderRotateActionNames(DeviceType device) => [CreateAdjustmentName("window")];
     public override string GetButtonDisplayName(PluginImageSize size) => "";
-    public override BitmapImage GetButtonImage(PluginImageSize size) => KeyImage.Graph(size, Host.History);
+    public override BitmapImage GetButtonImage(PluginImageSize size)
+    {
+        var history = Host.History;
+        Log.Verbose($"Rendering Loadmon dashboard at sample {history?.Ts}");
+        return KeyImage.Graph(size, history);
+    }
 
     public override string GetCommandDisplayName(string parameter, PluginImageSize size)
     {
