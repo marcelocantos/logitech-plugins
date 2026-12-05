@@ -161,8 +161,14 @@ internal static class KeyImage
         int left = 4, right = image.Width - 5, top = 5;
         int bottom = image.Height - image.Width / 6;
         const double hour = 3600;
+        const double smoothingPixels = 2.5;
+        if (history is { } candidate &&
+            !(candidate.NewestAge > 0 && candidate.NewestAge < hour &&
+              candidate.OldestAge > candidate.NewestAge && double.IsFinite(candidate.OldestAge)))
+            history = null;
         double newest = history?.NewestAge ?? 5;
-        float X(double age) => (float)(left + (right - left) * Math.Log(hour / age) / Math.Log(hour / newest));
+        double visibleSpan = Math.Log(hour / newest);
+        float X(double age) => (float)(left + (right - left) * Math.Log(hour / age) / visibleSpan);
         foreach (int minutes in new[] { 10, 1 })
         {
             int x = (int)Math.Round(X(minutes * 60));
@@ -179,14 +185,30 @@ internal static class KeyImage
         double span = Math.Log(history.OldestAge / newest);
         for (int channel = 0; channel < channels.Length; channel++)
         {
-            if (!history.Series.TryGetValue(channels[channel], out var values)) continue;
-            (float X, float Y)? prior = null;
-            for (int index = 0; index < values.Length; index++)
+            if (!history.Series.TryGetValue(channels[channel], out var values) || values is not { Length: > 0 })
+                continue;
+            double logStep = span / values.Length;
+            double pixelsPerColumn = (right - left) * logStep / visibleSpan;
+            int visibleCount = Math.Min(values.Length, (int)Math.Ceiling(visibleSpan / logStep));
+            int first = values.Length - visibleCount;
+            var durations = new double[visibleCount];
+            var positions = new float[visibleCount];
+            var samples = new double?[visibleCount];
+            for (int index = 0; index < visibleCount; index++)
             {
-                double age = newest * Math.Exp((1 - (index + 0.5) / values.Length) * span);
-                if (age > hour) continue;
-                if (values[index] is not double value) { prior = null; continue; }
-                float x = X(age);
+                int source = first + index;
+                double older = Math.Min(hour, newest * Math.Exp((values.Length - source) * logStep));
+                double younger = newest * Math.Exp((values.Length - source - 1) * logStep);
+                durations[index] = older - younger;
+                positions[index] = X(Math.Sqrt(older * younger));
+                samples[index] = durations[index] > 0 ? values[source] : null;
+            }
+            var curve = SmoothGraph(samples, durations, smoothingPixels / pixelsPerColumn);
+            (float X, float Y)? prior = null;
+            for (int index = 0; index < curve.Length; index++)
+            {
+                if (curve[index] is not double value) { prior = null; continue; }
+                float x = positions[index];
                 float y = (float)(bottom - (bottom - top) * Math.Clamp(value, 0, 100) / 100);
                 if (prior is { } point)
                     image.DrawLine(point.X, point.Y, x, y, Colors[channel], 1.5f);
@@ -194,6 +216,41 @@ internal static class KeyImage
             }
         }
         return image.ToImage();
+    }
+
+    internal static double?[] SmoothGraph(double?[] samples, double[] durations, double sigma)
+    {
+        if (!(sigma > 0) || !double.IsFinite(sigma)) return samples;
+        int radius = (int)Math.Ceiling(3 * sigma);
+        var weights = new double[radius + 1];
+        weights[0] = 1;
+        double normalization = weights[0];
+        for (int offset = 1; offset <= radius; offset++)
+        {
+            double distance = offset / sigma;
+            weights[offset] = Math.Exp(-0.5 * distance * distance);
+            normalization += 2 * weights[offset];
+        }
+
+        // Exchange equal elapsed-time area between neighbours, stopping at gaps.
+        var transfers = new double[samples.Length];
+        for (int index = 0; index < samples.Length; index++)
+        {
+            if (samples[index] is not double centre) continue;
+            for (int offset = 1; offset <= radius && index + offset < samples.Length; offset++)
+            {
+                int neighbor = index + offset;
+                if (samples[neighbor] is not double value) break;
+                double sharedDuration = Math.Min(durations[index], durations[neighbor]);
+                double area = (value - centre) * sharedDuration * weights[offset] / normalization;
+                transfers[index] += area;
+                transfers[neighbor] -= area;
+            }
+        }
+
+        return samples.Select((value, index) => value is double sample
+            ? sample + transfers[index] / durations[index]
+            : (double?)null).ToArray();
     }
 
     internal static BitmapImage Meter(PluginImageSize size, Reading? reading)

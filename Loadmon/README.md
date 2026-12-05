@@ -3,7 +3,9 @@
 A universal Logitech Actions SDK plugin for the MX Creative Console. It reads
 Loadmon's loopback API and draws one hour of the four menu-bar metrics at
 the requested key resolution. The dashboard key uses a logarithmic time
-axis with marks at 10 and 1 minute. The Loadmon dashboard action enters a nine-key dynamic folder
+axis with marks at 10 and 1 minute. The graph uses a 2.5-pixel Gaussian
+kernel that preserves elapsed-time area and leaves gaps intact.
+The Loadmon dashboard action enters a nine-key dynamic folder
 with Back, the same graph, a time-window key, and six ranked workload cards.
 The cards show workload kind and name, with bars for CPU cores, memory, and
 bytes written. A card with a link icon opens its T3 thread. Other cards
