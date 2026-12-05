@@ -52,11 +52,12 @@ public sealed class T3UsagePlugin : Plugin
                 {
                     var data = await http.GetFromJsonAsync<Snapshot>("/api/plan-usage", token)
                         .ConfigureAwait(false);
-                    var now = DateTimeOffset.UtcNow;
-                    next = data?.Backends is not { } backends
-                        ? new("Feed error")
-                        : new(data.Pending ? "Pending" : "Live",
-                            Read(backends, "codex", now), Read(backends, "claude", now));
+                    next = data switch
+                    {
+                        { Pending: true } => new("Pending"),
+                        { Backends: { } backends } => UsageImage.Project(backends, DateTimeOffset.UtcNow),
+                        _ => new("Feed error"),
+                    };
                 }
                 catch (HttpRequestException error)
                 {
@@ -72,30 +73,15 @@ public sealed class T3UsagePlugin : Plugin
                 }
 
                 token.ThrowIfCancellationRequested();
-                if (State != next)
+                if (!State.Matches(next))
                 {
                     State = next;
-                    Log.Info($"T3 Usage key updated: {next}");
+                    Log.Info($"T3 Usage key updated: {next.Status} {string.Join(", ", next.Meters ?? [])}");
                     Changed?.Invoke();
                 }
             } while (await timer.WaitForNextTickAsync(token).ConfigureAwait(false));
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
-    }
-
-    private static Meter Read(Backend?[] backends, string provider, DateTimeOffset now)
-    {
-        var backend = Array.Find(backends, item => item?.Provider == provider);
-        var window = backend?.Windows?.FirstOrDefault(item => item is { Name: "weekly", Model: "" });
-        if (window?.RemainingPercent is not (>= 0 and <= 100) || backend is null)
-            return new("—");
-
-        if (backend.Stale || backend.Status != "available" ||
-            backend.StaleAt is not { } deadline || deadline <= now)
-            return new("Stale");
-
-        return new(window.RemainingPercent.Value.ToString("0.#", CultureInfo.InvariantCulture) + "%",
-            window.Band);
     }
 
     internal async Task OpenCharts()
@@ -130,14 +116,20 @@ internal sealed record Backend(string? Provider, string? Status, bool Stale,
 }
 
 internal sealed record Window(string? Name, string? Model,
-    [property: JsonPropertyName("remaining_percent")] double? RemainingPercent, string? Band);
+    [property: JsonPropertyName("used_percent")] double? UsedPercent,
+    [property: JsonPropertyName("limit_window_seconds")] double LimitSeconds,
+    [property: JsonPropertyName("resets_at")] DateTimeOffset? ResetsAt, string? Band);
 
-internal sealed record Meter(string Label, string? Band = null);
-internal sealed record KeyState(string Status, Meter? Codex = null, Meter? Claude = null);
+internal sealed record Meter(int? Used = null, int? Elapsed = null, string? Band = null);
+internal sealed record KeyState(string Status, Meter[]? Meters = null)
+{
+    internal bool Matches(KeyState other) =>
+        Status == other.Status && (Meters ?? []).SequenceEqual(other.Meters ?? []);
+}
 
 public sealed class LiveUsage : PluginDynamicCommand
 {
-    public LiveUsage() : base("Live usage", "Show weekly allowance left and open T3 Usage charts", "T3 Usage") { }
+    public LiveUsage() : base("Live usage", "Show plan usage and open T3 Usage charts", "T3 Usage") { }
 
     private T3UsagePlugin Host => (T3UsagePlugin)Plugin;
     protected override bool OnLoad() { Host.Changed += Redraw; return true; }
@@ -146,39 +138,8 @@ public sealed class LiveUsage : PluginDynamicCommand
 
     protected override string GetCommandDisplayName(string parameter, PluginImageSize size) => "";
 
-    protected override BitmapImage GetCommandImage(string parameter, PluginImageSize size)
-    {
-        var state = Host.State;
-        using var image = new BitmapBuilder(size);
-        image.Clear(new BitmapColor(20, 22, 29));
-        int row = image.Height / 3;
-        int font = Math.Min(row * 2 / 3, image.Width / 8);
-        image.DrawText("T3 LEFT / WK", 0, 0, image.Width, row,
-            new BitmapColor(189, 198, 215), Math.Min(font, image.Width / 10));
-        if (state.Codex is not null && state.Claude is not null)
-        {
-            DrawRow("Codex", state.Codex, row);
-            DrawRow("Claude", state.Claude, 2 * row);
-        }
-        else
-        {
-            image.DrawText(state.Status, 0, row, image.Width, row, BitmapColor.White, font);
-        }
-        return image.ToImage();
-
-        void DrawRow(string provider, Meter meter, int y)
-        {
-            var color = meter.Band switch
-            {
-                "exhausted" or "hot" => new BitmapColor(255, 132, 132),
-                "ahead" => new BitmapColor(255, 198, 108),
-                "ok" or "under" or "locked" => new BitmapColor(94, 218, 192),
-                _ => BitmapColor.White,
-            };
-            image.DrawText(provider, 0, y, image.Width / 2, row, BitmapColor.White, font);
-            image.DrawText(meter.Label, image.Width / 2, y, image.Width / 2, row, color, font);
-        }
-    }
+    protected override BitmapImage GetCommandImage(string parameter, PluginImageSize size) =>
+        UsageImage.Render(size, Host.State);
 
     protected override void RunCommand(string parameter) => _ = Host.OpenCharts();
 }

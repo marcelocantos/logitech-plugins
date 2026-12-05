@@ -8,6 +8,7 @@
     <PluginApiDir Condition="'$(PluginApiDir)' == ''">/Applications/Utilities/LogiPluginService.app/Contents/MonoBundle</PluginApiDir>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="Icons/*.png" />
     <Reference Include="PluginApi">
       <HintPath>$(PluginApiDir)/PluginApi.dll</HintPath>
       <Private>false</Private>
