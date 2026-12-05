@@ -236,7 +236,12 @@ public sealed class LoadmonFolder : PluginDynamicFolder
         return true;
     }
 
-    public override bool Deactivate() { Host.FolderActive = false; return true; }
+    public override bool Deactivate()
+    {
+        Host.FolderActive = false;
+        _ = Host.Open("close");
+        return true;
+    }
     public override PluginDynamicFolderNavigation GetNavigationArea(DeviceType device) => PluginDynamicFolderNavigation.EncoderArea;
     public override IEnumerable<string> GetButtonPressActionNames(DeviceType device) =>
         Keys.Select(CreateCommandName).Prepend(NavigateUpActionName);
