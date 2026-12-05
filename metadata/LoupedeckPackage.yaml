@@ -1,0 +1,11 @@
+type: plugin4
+name: LoadmonConsole
+displayName: Loadmon
+description: Live Mac load meters and process controls.
+pluginFileName: LoadmonConsolePlugin.dll
+version: 0.1.0
+author: Marcelo Cantos
+copyright: Copyright 2026 Marcelo Cantos
+pluginFolderMac: bin
+minimumLoupedeckVersion: 6.4
+license: Apache-2.0
