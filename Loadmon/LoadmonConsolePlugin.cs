@@ -17,7 +17,8 @@ public sealed class LoadmonConsolePlugin : Plugin
     internal event Action? Changed;
     internal volatile Reading? Meter;
     internal volatile GraphHistory? History;
-    internal volatile ProcessEntry[] Culprits = [];
+    internal const int WorkloadCount = 6;
+    internal volatile Workload[] Culprits = [];
     internal static readonly int[] Windows = [60, 300, 600, 3600];
     internal volatile int WindowIndex = 1;
     internal volatile bool FolderActive;
@@ -67,11 +68,9 @@ public sealed class LoadmonConsolePlugin : Plugin
                     try
                     {
                         var result = await http.GetFromJsonAsync<CulpritResponse>(
-                            $"/v1/culprits?window={Windows[window]}&limit=3", token);
-                        Culprits = result?.Workloads?.Select(row => row.Processes?
-                                .FirstOrDefault(process => process.Live && process.Pid > 0))
-                            .OfType<ProcessEntry>()
-                            .DistinctBy(process => process.Pid).Take(3).ToArray() ?? [];
+                            $"/v1/culprits?window={Windows[window]}&limit={WorkloadCount}", token);
+                        Culprits = result?.Workloads?.OfType<Workload>().Where(row => row.Load is not null)
+                            .Take(WorkloadCount).ToArray() ?? [];
                     }
                     catch (Exception error) when (error is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
                     { Culprits = []; }
@@ -84,24 +83,28 @@ public sealed class LoadmonConsolePlugin : Plugin
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
     }
 
-    internal async Task Open(string action)
+    internal Task Open(string action) =>
+        Launch(["-b", "com.marcelocantos.loadmon", "loadmon://" + action]);
+
+    internal async Task Launch(string[] arguments)
     {
         try
         {
-            using var process = Process.Start(new ProcessStartInfo("/usr/bin/open")
+            var start = new ProcessStartInfo("/usr/bin/open")
             {
-                ArgumentList = { "-b", "com.marcelocantos.loadmon", "loadmon://" + action },
                 RedirectStandardError = true,
                 UseShellExecute = false
-            });
+            };
+            foreach (var argument in arguments) start.ArgumentList.Add(argument);
+            using var process = Process.Start(start);
             if (process is null) return;
             var error = await process.StandardError.ReadToEndAsync();
             await process.WaitForExitAsync();
-            if (process.ExitCode != 0) Log.Error($"Opening Loadmon failed: {error.Trim()}");
+            if (process.ExitCode != 0) Log.Error($"Opening dashboard target failed: {error.Trim()}");
         }
         catch (Exception error) when (error is System.ComponentModel.Win32Exception or InvalidOperationException)
         {
-            Log.Error($"Opening Loadmon failed: {error.Message}");
+            Log.Error($"Opening dashboard target failed: {error.Message}");
         }
     }
 }
@@ -116,15 +119,40 @@ internal sealed record GraphHistory(double Ts,
     [property: JsonPropertyName("oldest_age")] double OldestAge,
     Dictionary<string, double?[]> Series);
 
-internal sealed record ProcessEntry(int Pid, string Name, bool Live);
-internal sealed record Workload(ProcessEntry[]? Processes);
-internal sealed record CulpritResponse(Workload[]? Workloads);
+internal sealed record ProcessEntry(int Pid, bool Live);
+internal sealed record Workload(WorkloadLoad? Load, ProcessEntry?[]? Processes);
+internal sealed record CulpritResponse(Workload?[]? Workloads);
+internal sealed record WorkloadLoad(string? Kind, string? Title,
+    [property: JsonPropertyName("thread_title")] string? ThreadTitle, string? Link, double Cores,
+    [property: JsonPropertyName("mem_bytes")] double MemBytes,
+    [property: JsonPropertyName("written_bytes")] double WrittenBytes)
+{
+    internal string Name => ThreadTitle ?? Title ?? "Unknown";
+    internal string KindLabel => Kind switch
+    {
+        "t3" => "T3", "claude" => "Claude", "agent" => "Agent", "owner" => "Owner",
+        "app" => "App", "job" => "Job", "container" or "docker" => "Container", _ => "Service",
+    };
+
+    internal Uri? ThreadUrl()
+    {
+        // The same two-segment T3 thread link accepted by the macOS panel.
+        const string webPrefix = "https://app.t3.codes/threads/";
+        if (Link?.StartsWith(webPrefix, StringComparison.Ordinal) != true) return null;
+        string path = Link[webPrefix.Length..];
+        var parts = path.Split('/');
+        if (parts.Length != 2 || parts.Any(part => part.Length == 0 ||
+            part is "." or ".." || part.Any(c => c is '?' or '#' or '\\' || char.IsControl(c)))) return null;
+        return Uri.TryCreate("t3code://threads/" + path, UriKind.Absolute, out var uri) ? uri : null;
+    }
+}
 
 internal static class KeyImage
 {
     private static readonly BitmapColor[] Colors =
         [new(77, 140, 255), new(176, 107, 255), new(61, 184, 153), new(224, 163, 59)];
-    private static readonly string[] Labels = ["CPU", "GPU", "Net", "Disk I/O"];
+    private static readonly BitmapColor[] WorkloadColors =
+        [new(77, 140, 255), new(235, 88, 121), new(224, 163, 59)];
 
     internal static BitmapImage Graph(PluginImageSize size, GraphHistory? history)
     {
@@ -168,27 +196,76 @@ internal static class KeyImage
         return image.ToImage();
     }
 
-    internal static BitmapImage Meter(PluginImageSize size, Reading? reading, int? channel = null)
+    internal static BitmapImage Meter(PluginImageSize size, Reading? reading)
     {
         using var image = new BitmapBuilder(size);
         image.Clear(new BitmapColor(20, 22, 29));
         int width = image.Width, height = image.Height;
-        int top = height / 7, bottom = channel is null ? height * 6 / 7 : height * 3 / 5;
-        int bars = channel is null ? 4 : 1;
-        for (int i = 0; i < bars; i++)
+        int top = height / 7, bottom = height * 6 / 7;
+        for (int index = 0; index < Colors.Length; index++)
         {
-            int index = channel ?? i;
-            int barWidth = width / (channel is null ? 8 : 4);
-            int x = channel is null ? width * (2 * i + 1) / 9 - barWidth / 3 : (width - barWidth) / 2;
+            int barWidth = width / 8;
+            int x = width * (2 * index + 1) / 9 - barWidth / 3;
             image.FillRectangle(x, top, barWidth, bottom - top, new BitmapColor(58, 62, 74));
             double value = reading?.Get(index) ?? 0;
             int fill = (int)Math.Round(Math.Clamp(value, 0, 100) * (bottom - top) / 100);
             if (fill > 0) image.FillRectangle(x, bottom - fill, barWidth, fill, Colors[index]);
-            if (channel is not null)
-                image.DrawText(Labels[index] + "\n" + (reading is null ? "—" : value.ToString("0.#", CultureInfo.InvariantCulture) + "%"),
-                    0, bottom, width, height - bottom, BitmapColor.White, width / 7);
         }
         if (reading is null) image.DrawLine(width / 5, bottom, width * 4 / 5, top, BitmapColor.White, 2);
+        return image.ToImage();
+    }
+
+    internal static BitmapImage WorkloadCard(PluginImageSize size, Workload[] rows, int index)
+    {
+        using var image = new BitmapBuilder(size);
+        image.Clear(new BitmapColor(20, 22, 29));
+        if (rows.ElementAtOrDefault(index)?.Load is not { } load) return image.ToImage();
+
+        int width = image.Width, height = image.Height;
+        int pad = width / 10;
+        int header = height / 5;
+        image.DrawText(load.KindLabel, pad, pad / 2, width - 2 * pad, header,
+            new BitmapColor(174, 190, 215), width / 8);
+        if (load.ThreadUrl() is not null)
+        {
+            int edge = width - pad, top = pad;
+            int mark = Math.Max(5, width / 9);
+            image.DrawRectangle(edge - mark, top, mark, mark, BitmapColor.White);
+            image.DrawLine(edge - mark + 2, top + mark - 2, edge - 2, top + 2, BitmapColor.White, 1);
+            image.DrawLine(edge - mark / 2, top + 2, edge - 2, top + 2, BitmapColor.White, 1);
+            image.DrawLine(edge - 2, top + 2, edge - 2, top + mark / 2, BitmapColor.White, 1);
+        }
+
+        int titleFont = width / 7;
+        int lineLength = Math.Max(1, (width - 2 * pad) / Math.Max(1, titleFont * 2 / 3));
+        string title = string.Join(' ', load.Name.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        if (title.Length > lineLength)
+        {
+            int split = title.LastIndexOf(' ', lineLength);
+            if (split <= 0) split = lineLength;
+            string tail = title[split..].TrimStart();
+            title = title[..split] + "\n" + (tail.Length > lineLength ? tail[..(lineLength - 1)] + "…" : tail);
+        }
+        image.DrawText(title, pad, header + pad / 2, width - 2 * pad, height * 2 / 5,
+            BitmapColor.White, titleFont);
+
+        double[] values = [load.Cores, load.MemBytes, load.WrittenBytes];
+        double[] maxima = [rows.Max(row => row.Load?.Cores ?? 0),
+            rows.Max(row => row.Load?.MemBytes ?? 0), rows.Max(row => row.Load?.WrittenBytes ?? 0)];
+        int barHeight = Math.Max(2, height / 25);
+        int trackWidth = width - 2 * pad;
+        for (int meter = 0; meter < values.Length; meter++)
+        {
+            int y = height * 2 / 3 + meter * (barHeight + Math.Max(2, barHeight / 2));
+            image.FillRectangle(pad, y, trackWidth, barHeight, new BitmapColor(69, 74, 87));
+            double value = values[meter];
+            // Match the panel's per-column scale and suppress sub-KiB byte values.
+            if (value > 0 && (meter == 0 || value >= 1024))
+            {
+                int fill = Math.Clamp((int)Math.Round(trackWidth * value / maxima[meter]), 1, trackWidth);
+                image.FillRectangle(pad, y, fill, barHeight, WorkloadColors[meter]);
+            }
+        }
         return image.ToImage();
     }
 }
@@ -208,7 +285,8 @@ public sealed class LiveMeter : PluginDynamicCommand
 public sealed class LoadmonFolder : PluginDynamicFolder
 {
     private const string FolderEntryAction = "#DynamicFolder";
-    private static readonly string[] Keys = ["0", "1", "2", "3", "culprit0", "culprit1", "culprit2", "window"];
+    private static readonly string[] Keys = ["graph", "window", .. Enumerable.Range(0, LoadmonConsolePlugin.WorkloadCount)
+        .Select(index => $"culprit{index}")];
     private LoadmonConsolePlugin Host => (LoadmonConsolePlugin)Plugin;
 
     public LoadmonFolder()
@@ -258,21 +336,28 @@ public sealed class LoadmonFolder : PluginDynamicFolder
     {
         parameter = Slot(parameter);
         if (parameter == "window") return (LoadmonConsolePlugin.Windows[Host.WindowIndex] / 60) + " min";
-        if (CulpritIndex(parameter) is int index && index >= 0)
-            return Host.Culprits.ElementAtOrDefault(index)?.Name ?? "—";
         return "";
     }
 
-    public override BitmapImage? GetCommandImage(string parameter, PluginImageSize size) =>
-        int.TryParse(Slot(parameter), out int index) && index is >= 0 and < 4 ? KeyImage.Meter(size, Host.Meter, index) : null;
+    public override BitmapImage? GetCommandImage(string parameter, PluginImageSize size)
+    {
+        parameter = Slot(parameter);
+        if (parameter == "graph") return KeyImage.Graph(size, Host.History);
+        int index = CulpritIndex(parameter);
+        return index >= 0 ? KeyImage.WorkloadCard(size, Host.Culprits, index) : null;
+    }
 
     public override void RunCommand(string parameter)
     {
         parameter = Slot(parameter);
         if (parameter == "window") ApplyAdjustment("window", 1);
-        else if (Host.Culprits.ElementAtOrDefault(CulpritIndex(parameter)) is ProcessEntry process)
-            _ = Host.Open("focus?pid=" + process.Pid.ToString(CultureInfo.InvariantCulture));
-        else if (int.TryParse(parameter, out _)) _ = Host.Open("open");
+        else if (parameter == "graph") _ = Host.Open("open");
+        else if (Host.Culprits.ElementAtOrDefault(CulpritIndex(parameter)) is { } workload)
+        {
+            if (workload.Load?.ThreadUrl() is { } link) _ = Host.Launch([link.AbsoluteUri]);
+            else if (workload.Processes?.FirstOrDefault(process => process is { Live: true, Pid: > 0 }) is { } process)
+                _ = Host.Open("focus?pid=" + process.Pid.ToString(CultureInfo.InvariantCulture));
+        }
     }
 
     public override string GetAdjustmentDisplayName(string parameter, PluginImageSize size) => "Culprit window";
@@ -292,10 +377,9 @@ public sealed class LoadmonFolder : PluginDynamicFolder
         Keys.Where(key => parameter?.EndsWith(key, StringComparison.Ordinal) == true)
             .MaxBy(key => key.Length) ?? "";
 
-    private static int CulpritIndex(string parameter) => parameter switch
-    {
-        "culprit0" => 0, "culprit1" => 1, "culprit2" => 2, _ => -1
-    };
+    private static int CulpritIndex(string parameter) =>
+        parameter.StartsWith("culprit", StringComparison.Ordinal) &&
+        int.TryParse(parameter.AsSpan("culprit".Length), out int index) ? index : -1;
 }
 
 // The service requires this adapter even for universal plugins.

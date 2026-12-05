@@ -4,14 +4,17 @@ A universal Logitech Actions SDK plugin for the MX Creative Console. It reads
 Loadmon's loopback API and draws one hour of the four menu-bar metrics at
 the requested key resolution. The dashboard key uses a logarithmic time
 axis with marks at 10 and 1 minute. The Loadmon dashboard action enters a nine-key dynamic folder
-with Back, four meters, three culprit slots, and a time-window key. The dial
-changes the culprit window. A separate Live meter action opens the panel.
+with Back, the same graph, a time-window key, and six ranked workload cards.
+The cards show workload kind and name, with bars for CPU cores, memory, and
+bytes written. A card with a link icon opens its T3 thread. Other cards
+focus their leading live process when one is available. The dial changes
+the culprit window. A separate Live meter action opens the panel.
 
 ## Local build and install
 
 Use Logi Options+ with Logi Plugin Service 6.4 or later and a .NET SDK that
 can target .NET 10. Start the Loadmon API and the Loadmon app with URL
-handling for `open`, `focus`, and `window`.
+handling for `open`, `close`, `focus`, and `window`.
 
 ```sh
 dotnet build -c Release
