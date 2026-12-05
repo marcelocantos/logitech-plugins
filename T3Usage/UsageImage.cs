@@ -41,8 +41,12 @@ internal static class UsageImage
                     continue;
                 }
 
-                int? used = window.UsedPercent is >= 0 and <= 100
-                    ? (int)Math.Round(window.UsedPercent.Value) : null;
+                int? used = window.UsedPercent switch
+                {
+                    0 => 0,
+                    > 0 and <= 100 => Math.Max(1, (int)Math.Round(window.UsedPercent.Value)),
+                    _ => null,
+                };
                 // The dot positions the reset clock on the same 0–100 scale as the widget.
                 int? elapsed = window.ResetsAt is { } reset && window.LimitSeconds > 0
                     ? (int)Math.Round(100 * Math.Clamp(1 - (reset - now).TotalSeconds / window.LimitSeconds, 0, 1))
@@ -95,8 +99,13 @@ internal static class UsageImage
                     "ok" => new BitmapColor(74, 222, 128),
                     _ => new BitmapColor(137, 148, 169),
                 };
-                if (meter.Band == "exhausted")
-                    image.DrawRectangle(x, top, width - 1, trackHeight - 1, color);
+                if (meter.Band == "exhausted" || meter.Used == 0)
+                {
+                    int border = Math.Max(1, image.Width / 58);
+                    image.FillRectangle(x, top, width, trackHeight, color);
+                    image.FillRectangle(x + border, top + border,
+                        width - 2 * border, trackHeight - 2 * border, track);
+                }
                 else if (meter.Used is int used && used > 0)
                 {
                     int fill = Math.Max(1, (int)Math.Round(trackHeight * used / 100.0));
