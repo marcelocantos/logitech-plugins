@@ -70,6 +70,7 @@ internal static class UsageImage
         int margin = Math.Max(2, image.Width / 20);
         int gap = Math.Max(2, image.Width / 24);
         int labelHeight = image.Height / 6;
+        int labelInset = Math.Max(2, image.Height / 28);
         int tracksWidth = image.Width - 2 * margin - (Groups.Length - 1) * gap;
         int standardIconSize = tracksWidth / SlotCount;
         int top = margin + image.Width / 6 - standardIconSize;
@@ -124,7 +125,8 @@ internal static class UsageImage
                     float y = Math.Clamp(bottom - trackHeight * elapsed / 100f, top + radius, bottom - radius);
                     image.FillCircle(x + width / 2f, y, radius, BitmapColor.White);
                 }
-                image.DrawText(slot.Label, x, bottom, width, labelHeight, BitmapColor.White, labelHeight - 2);
+                image.DrawText(slot.Label, x, bottom + labelInset, width, labelHeight - labelInset,
+                    BitmapColor.White, Math.Max(6, labelHeight - labelInset - 2));
             }
             int iconSize = group.Icon switch
             {
