@@ -73,11 +73,12 @@ internal static class UsageImage
         int tracksWidth = image.Width - 2 * margin - (Groups.Length - 1) * gap;
         int standardIconSize = tracksWidth / SlotCount;
         int top = margin + image.Width / 6 - standardIconSize;
-        // Match the alpha-weighted RMS radius of each mark to the other three
-        // at their standard size. These radii are measured in the 96px assets.
-        const double standardRadius = 34.17, anthropicRadius = 30.46, geminiRadius = 22.19;
+        // Match the alpha-weighted RMS radius of the adjusted marks to the reference
+        // at the standard size. These radii are measured in the 96px assets.
+        const double standardRadius = 34.17, anthropicRadius = 30.46, geminiRadius = 22.19, grokRadius = 32.32;
         int anthropicSize = (int)Math.Round(standardIconSize * standardRadius / anthropicRadius);
         int geminiSize = (int)Math.Round(standardIconSize * standardRadius / geminiRadius);
+        int grokSize = (int)Math.Ceiling(standardIconSize * standardRadius / grokRadius);
         int iconRowHeight = geminiSize;
         int bottom = image.Height - margin - iconRowHeight - labelHeight;
         int trackHeight = bottom - top;
@@ -129,6 +130,7 @@ internal static class UsageImage
             {
                 "anthropic" => anthropicSize,
                 "gemini" => geminiSize,
+                "xai" => grokSize,
                 _ => standardIconSize,
             };
             int iconX = left + (X(slotIndex) - left - iconSize + 1) / 2;
