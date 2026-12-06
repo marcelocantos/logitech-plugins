@@ -34,10 +34,15 @@ internal static class UsageImage
             {
                 var window = backend?.Windows?.FirstOrDefault(item =>
                     item?.Name == slot.Name && item.Model == slot.Model);
+                // The reset clock can still be current after the usage reading goes stale.
+                int? elapsed = window?.ResetsAt is { } reset && reset > now &&
+                    window.LimitSeconds > 0 && double.IsFinite(window.LimitSeconds)
+                    ? (int)Math.Round(100 * Math.Clamp(1 - (reset - now).TotalSeconds / window.LimitSeconds, 0, 1))
+                    : null;
                 if (backend is null || backend.Stale || backend.Status != "available" ||
                     backend.StaleAt is not { } deadline || deadline <= now || window is null)
                 {
-                    meters.Add(new());
+                    meters.Add(new(Elapsed: elapsed));
                     continue;
                 }
 
@@ -47,10 +52,6 @@ internal static class UsageImage
                     > 0 and <= 100 => Math.Max(1, (int)Math.Round(window.UsedPercent.Value)),
                     _ => null,
                 };
-                // The dot positions the reset clock on the same 0–100 scale as the widget.
-                int? elapsed = window.ResetsAt is { } reset && window.LimitSeconds > 0
-                    ? (int)Math.Round(100 * Math.Clamp(1 - (reset - now).TotalSeconds / window.LimitSeconds, 0, 1))
-                    : null;
                 meters.Add(new(used, elapsed, window.Band));
             }
         }
