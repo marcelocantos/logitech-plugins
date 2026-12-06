@@ -34,15 +34,12 @@ internal static class UsageImage
             {
                 var window = backend?.Windows?.FirstOrDefault(item =>
                     item?.Name == slot.Name && item.Model == slot.Model);
-                // The reset clock can still be current after the usage reading goes stale.
-                int? elapsed = window?.ResetsAt is { } reset && reset > now &&
-                    window.LimitSeconds > 0 && double.IsFinite(window.LimitSeconds)
-                    ? (int)Math.Round(100 * Math.Clamp(1 - (reset - now).TotalSeconds / window.LimitSeconds, 0, 1))
-                    : null;
+                double? pace = window?.PacePercent is double value && double.IsFinite(value)
+                    ? Math.Clamp(value, 0, 100) : null;
                 if (backend is null || backend.Stale || backend.Status != "available" ||
                     backend.StaleAt is not { } deadline || deadline <= now || window is null)
                 {
-                    meters.Add(new(Elapsed: elapsed));
+                    meters.Add(new(Pace: pace));
                     continue;
                 }
 
@@ -52,7 +49,7 @@ internal static class UsageImage
                     > 0 and <= 100 => Math.Max(1, (int)Math.Round(window.UsedPercent.Value)),
                     _ => null,
                 };
-                meters.Add(new(used, elapsed, window.Band));
+                meters.Add(new(used, pace, window.Band));
             }
         }
         return new("Live", meters.ToArray());
@@ -121,10 +118,10 @@ internal static class UsageImage
                     image.FillRectangle(x, bottom - fill, width, fill, color);
                 }
 
-                if (meter.Elapsed is int elapsed)
+                if (meter.Pace is double pace)
                 {
                     float radius = Math.Min(width / 3f, image.Width / 42f);
-                    float y = Math.Clamp(bottom - trackHeight * elapsed / 100f, top + radius, bottom - radius);
+                    float y = Math.Clamp((float)(bottom - trackHeight * pace / 100), top + radius, bottom - radius);
                     image.FillCircle(x + width / 2f, y, radius, BitmapColor.White);
                 }
                 image.DrawText(slot.Label, x, bottom + labelInset, width, labelHeight - labelInset,

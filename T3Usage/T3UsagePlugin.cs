@@ -117,10 +117,9 @@ internal sealed record Backend(string? Provider, string? Status, bool Stale,
 
 internal sealed record Window(string? Name, string? Model,
     [property: JsonPropertyName("used_percent")] double? UsedPercent,
-    [property: JsonPropertyName("limit_window_seconds")] double LimitSeconds,
-    [property: JsonPropertyName("resets_at")] DateTimeOffset? ResetsAt, string? Band);
+    [property: JsonPropertyName("pace_percent")] double? PacePercent, string? Band);
 
-internal sealed record Meter(int? Used = null, int? Elapsed = null, string? Band = null);
+internal sealed record Meter(int? Used = null, double? Pace = null, string? Band = null);
 internal sealed record KeyState(string Status, Meter[]? Meters = null)
 {
     internal bool Matches(KeyState other) =>
