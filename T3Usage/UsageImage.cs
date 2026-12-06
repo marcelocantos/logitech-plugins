@@ -120,7 +120,7 @@ internal static class UsageImage
 
                 if (meter.Pace is double pace)
                 {
-                    int markerWidth = (int)Math.Round(width * 2.0 / 3);
+                    int markerWidth = (width + 1) / 2;
                     int markerHeight = Math.Max(1, image.Width / 58);
                     int markerY = Math.Clamp((int)Math.Round(bottom - trackHeight * pace / 100 - markerHeight / 2.0),
                         top, bottom - markerHeight);
