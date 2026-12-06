@@ -120,9 +120,12 @@ internal static class UsageImage
 
                 if (meter.Pace is double pace)
                 {
-                    float radius = Math.Min(width / 3f, image.Width / 42f);
-                    float y = Math.Clamp((float)(bottom - trackHeight * pace / 100), top + radius, bottom - radius);
-                    image.FillCircle(x + width / 2f, y, radius, BitmapColor.White);
+                    int markerWidth = (int)Math.Round(width * 2.0 / 3);
+                    int markerHeight = Math.Max(1, image.Width / 58);
+                    int markerY = Math.Clamp((int)Math.Round(bottom - trackHeight * pace / 100 - markerHeight / 2.0),
+                        top, bottom - markerHeight);
+                    image.FillRectangle(x + (width - markerWidth) / 2, markerY,
+                        markerWidth, markerHeight, BitmapColor.White);
                 }
                 image.DrawText(slot.Label, x, bottom + labelInset, width, labelHeight - labelInset,
                     BitmapColor.White, Math.Max(6, labelHeight - labelInset - 2));
