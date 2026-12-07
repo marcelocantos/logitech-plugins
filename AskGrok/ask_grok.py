@@ -1,23 +1,38 @@
 #!/usr/bin/env python3
-"""Copy the selection and submit it in the existing grok.com tab.
+"""Copy the selection and hand Grok's composer a prompt to paste.
 
 The plugin sends Cmd+C after this process prints ``ready``. A selection that
-changes the clipboard is submitted after a short prelude asking for comment, with
-``https://grok.com/?q=``, which Grok sends on load. That navigation stays in
-the Chrome tab already on grok.com.
-A new tab is opened only when Chrome has none, or when Chrome cannot be
-controlled. No selection focuses the existing tab and does not submit.
+changes the clipboard is framed with a short prelude and placed on the
+clipboard. The Chrome tab already on grok.com is reused: it is reloaded to a
+new chat and brought to the front. A new tab is opened only when Chrome has
+none. Once the page has loaded and Chrome is still frontmost on that tab, this
+process prints ``paste``. The plugin then sends Cmd+V and Return through the
+Logi service, which already holds the keyboard permission, and answers
+``pasted``. No prompt travels in a URL, so Grok submits without asking for
+confirmation. No selection focuses the existing tab and does not submit. The
+previous clipboard is restored.
 """
 
 import os
 import subprocess
 import sys
 import time
-import urllib.parse
-from pathlib import Path
 
-QUERY_LIMIT = 12000
 CHROME_TIMEOUT = 8
+CHROME_BUNDLE = "com.google.Chrome"
+GROK_HOME = "https://grok.com/"
+# How long a navigation may take before the prompt is abandoned.
+LOAD_TIMEOUT = 10
+# How long to wait for Chrome to report that the navigation has started.
+LOAD_START_WINDOW = 2
+# Grok's composer takes focus a moment after the document finishes loading.
+COMPOSER_SETTLE = 0.8
+# Without Chrome automation there is no load signal, so wait this long.
+BLIND_LOAD_WAIT = 3.5
+# Cmd+V reads the clipboard when Chrome handles the key, so keep the prompt
+# there briefly after the plugin reports the keys were sent.
+PASTE_HOLD = 0.4
+POLL = 0.15
 # Frames the selection as a complete snippet to comment on, so Grok does not
 # treat a short selection as an unfinished message.
 PRELUDE = "Please comment on this text snippet:\n"
@@ -36,13 +51,6 @@ def is_grok(url):
             if url == base or url.startswith(base + "/") or url.startswith(base + "?") or url.startswith(base + "#"):
                 return True
     return False
-
-
-def quote_query(text):
-    quoted = urllib.parse.quote(text, safe="")
-    if len(quoted) > QUERY_LIMIT:
-        return None
-    return "https://grok.com/?q=" + quoted
 
 
 def pasteboard():
@@ -153,38 +161,52 @@ tell application "Google Chrome"
 end tell
 '''
 
-USE_TAB = r'''
-local targetURL, actionKind, widText, indexText, wid, tabIndex
-set targetURL to ""
-set urlFile to system attribute "ASK_GROK_URL_FILE"
-if urlFile is not "" then set targetURL to read POSIX file urlFile as «class utf8»
+PREPARE_TAB = r'''
 set actionKind to system attribute "ASK_GROK_MODE"
 set widText to system attribute "ASK_GROK_WINDOW"
 set indexText to system attribute "ASK_GROK_TAB"
-
-if actionKind is "open" then
-    if targetURL is "" then set targetURL to "https://grok.com/"
-    tell application "Google Chrome"
-        if (count of windows) is 0 then
-            make new window with properties {URL:targetURL}
-        else
-            tell front window to make new tab with properties {URL:targetURL}
-        end if
-        activate
-    end tell
-    return "opened"
-end if
-
-set wid to widText as integer
-set tabIndex to indexText as integer
+set homeURL to system attribute "ASK_GROK_HOME"
 tell application "Google Chrome"
-    set index of window id wid to 1
-    set active tab index of window id wid to tabIndex
-    if actionKind is "submit" then set URL of tab tabIndex of window id wid to targetURL
+    if actionKind is "open" then
+        if (count of windows) is 0 then
+            make new window
+            set URL of active tab of front window to homeURL
+        else
+            tell front window to make new tab with properties {URL:homeURL}
+        end if
+        set w to front window
+        set tabIndex to active tab index of w
+    else
+        set w to window id (widText as integer)
+        set tabIndex to indexText as integer
+        set index of w to 1
+        set active tab index of w to tabIndex
+        if actionKind is "reload" then set URL of tab tabIndex of w to homeURL
+    end if
     activate
+    return ((id of w) as string) & "|" & (tabIndex as string)
 end tell
-return "reused"
 '''
+
+TAB_STATE = r'''
+set wid to (system attribute "ASK_GROK_WINDOW") as integer
+set tabIndex to (system attribute "ASK_GROK_TAB") as integer
+tell application "Google Chrome"
+    set w to window id wid
+    if tabIndex > (count of tabs of w) then return "gone"
+    set t to tab tabIndex of w
+    if loading of t then return "loading"
+    if index of w is not 1 or active tab index of w is not tabIndex then return "moved"
+    return "loaded|" & (URL of t)
+end tell
+'''
+
+
+def locator(text):
+    window, _, index = text.strip().partition("|")
+    if not window.isdigit() or not index.isdigit():
+        raise RuntimeError("unexpected tab locator")
+    return window, index
 
 
 def find_tab():
@@ -195,92 +217,104 @@ def find_tab():
     line = result.stdout.strip()
     if line == "none" or line == "":
         return None
-    window, index = line.split("|", 1)
-    if not window.isdigit() or not index.isdigit():
-        raise RuntimeError("unexpected tab locator")
-    return window, index
+    return locator(line)
+
+
+def chrome(source, mode="", tab=None):
+    env = os.environ.copy()
+    env["ASK_GROK_MODE"] = mode
+    env["ASK_GROK_WINDOW"] = "" if tab is None else tab[0]
+    env["ASK_GROK_TAB"] = "" if tab is None else tab[1]
+    env["ASK_GROK_HOME"] = GROK_HOME
+    result = run_osascript(source, env)
+    if result.returncode != 0:
+        detail = (result.stderr or result.stdout or "").strip().replace("\n", " ")
+        raise RuntimeError(detail or f"osascript exited {result.returncode}")
+    return result.stdout.strip()
+
+
+def prepare_tab(mode, tab):
+    # mode is focus, reload, or open. Returns the tab that now shows Grok.
+    return locator(chrome(PREPARE_TAB, mode, tab))
+
+
+def chrome_frontmost():
+    from AppKit import NSWorkspace
+    app = NSWorkspace.sharedWorkspace().frontmostApplication()
+    return app is not None and str(app.bundleIdentifier()) == CHROME_BUNDLE
+
+
+def wait_loaded(tab):
+    # Returns None once the tab shows Grok in front, else why it does not.
+    started = time.monotonic()
+    seen_loading = False
+    while True:
+        elapsed = time.monotonic() - started
+        state = chrome(TAB_STATE, tab=tab)
+        if state == "loading":
+            seen_loading = True
+        elif state in ("gone", "moved"):
+            return f"the Grok tab was {'closed' if state == 'gone' else 'moved away from'}"
+        elif state.startswith("loaded|"):
+            url = state.partition("|")[2]
+            if not is_grok(url):
+                return f"the tab left Grok for {url}"
+            if seen_loading or elapsed >= LOAD_START_WINDOW:
+                return None
+        else:
+            raise RuntimeError(f"unexpected tab state {state!r}")
+        if elapsed >= LOAD_TIMEOUT:
+            return "Grok did not finish loading"
+        time.sleep(POLL)
+
+
+def request_paste(text):
+    # Asks the plugin to press Cmd+V and Return while the prompt is on the clipboard.
+    if not chrome_frontmost():
+        return "Chrome is no longer in front"
+    set_text(prompt(text))
+    print("paste", flush=True)
+    reply = sys.stdin.readline().strip()
+    time.sleep(PASTE_HOLD)
+    if reply != "pasted":
+        return f"the plugin did not paste ({reply or 'no reply'})"
+    return None
 
 
 def open_url(url):
     subprocess.run(["/usr/bin/open", url], check=False, timeout=5)
 
 
-def use_tab(mode, url, tab):
-    """mode is focus, submit, or open. url is ignored for focus."""
-    env = os.environ.copy()
-    env["ASK_GROK_MODE"] = mode
-    env["ASK_GROK_WINDOW"] = "" if tab is None else tab[0]
-    env["ASK_GROK_TAB"] = "" if tab is None else tab[1]
-    path = None
-    try:
-        if mode == "submit":
-            handle = Path(os.environ.get("TMPDIR", "/tmp")) / f"ask-grok-{os.getpid()}.txt"
-            handle.write_text(url, encoding="utf-8")
-            path = handle
-            env["ASK_GROK_URL_FILE"] = str(handle)
-        else:
-            env["ASK_GROK_URL_FILE"] = ""
-        result = run_osascript(USE_TAB, env)
-        if result.returncode != 0:
-            detail = (result.stderr or result.stdout or "").strip().replace("\n", " ")
-            raise RuntimeError(detail or f"osascript exited {result.returncode}")
-        outcome = result.stdout.strip()
-        if outcome not in ("opened", "reused"):
-            raise RuntimeError("unexpected Chrome result")
-        return outcome
-    finally:
-        if path is not None:
-            path.unlink(missing_ok=True)
-
-
-def deliver(url, tab):
-    mode = "submit" if tab else "open"
-    try:
-        return use_tab(mode, url, tab)
-    except (RuntimeError, subprocess.TimeoutExpired, OSError) as error:
-        open_url(url)
-        detail = str(error).strip() or error.__class__.__name__
-        return f"opened a new tab ({detail})"
-
-
 def focus_or_open(tab):
     try:
         if tab:
-            use_tab("focus", "", tab)
+            prepare_tab("focus", tab)
             return "focused the existing Grok tab"
-        use_tab("open", "https://grok.com/", None)
+        prepare_tab("open", None)
         return "opened grok.com"
     except (RuntimeError, subprocess.TimeoutExpired, OSError) as error:
-        open_url("https://grok.com/")
+        open_url(GROK_HOME)
         detail = str(error).strip() or error.__class__.__name__
         return f"opened grok.com ({detail})"
 
 
-def paste_return():
-    subprocess.run(
-        ["/usr/bin/osascript", "-e", 'tell application "System Events" to keystroke "v" using command down'],
-        check=False, timeout=5,
-    )
-    time.sleep(0.15)
-    subprocess.run(
-        ["/usr/bin/osascript", "-e", 'tell application "System Events" to key code 36'],
-        check=False, timeout=5,
-    )
-
-
-def paste_submit(tab, text):
-    """A selection that does not fit in a URL is pasted into a fresh Grok composer."""
-    home = "https://grok.com/"
+def submit(tab, text):
+    how = "reused the Grok tab" if tab else "opened a Grok tab"
     try:
-        outcome = use_tab("submit" if tab else "open", home, tab)
+        tab = prepare_tab("reload" if tab else "open", tab)
+        problem = wait_loaded(tab)
     except (RuntimeError, subprocess.TimeoutExpired, OSError) as error:
-        open_url(home)
-        detail = str(error).strip() or error.__class__.__name__
-        outcome = f"opened a new tab ({detail})"
-    time.sleep(1.5)
-    set_text(prompt(text))
-    paste_return()
-    return outcome
+        # Chrome cannot be driven, so open Grok and allow a fixed time to load.
+        open_url(GROK_HOME)
+        time.sleep(BLIND_LOAD_WAIT)
+        problem = None
+        how = f"opened grok.com ({str(error).strip() or error.__class__.__name__})"
+    if problem is None:
+        time.sleep(COMPOSER_SETTLE)
+        problem = request_paste(text)
+    if problem is not None:
+        return f"{how}, prompt not sent: {problem}"
+    return f"{how}, submitted {len(text)} characters"
 
 
 def ask():
@@ -292,33 +326,14 @@ def ask():
     try:
         text = wait_text(before)
         tab = None
-        chrome_down = None
         try:
             tab = find_tab()
-        except (RuntimeError, subprocess.TimeoutExpired, OSError) as error:
-            chrome_down = error
-        if chrome_down is not None:
-            if not text:
-                open_url("https://grok.com/")
-                print(f"opened grok.com ({chrome_down})")
-                return 0
-            url = quote_query(prompt(text))
-            if url is None:
-                open_url("https://grok.com/")
-                time.sleep(1.5)
-                set_text(prompt(text))
-                paste_return()
-                print(f"opened grok.com and pasted {len(text)} characters ({chrome_down})")
-                return 0
-            open_url(url)
-            print(f"opened a new tab ({chrome_down}), submitted {len(text)} characters")
-            return 0
+        except (RuntimeError, subprocess.TimeoutExpired, OSError):
+            tab = None
         if not text:
             print(focus_or_open(tab))
             return 0
-        url = quote_query(prompt(text))
-        outcome = paste_submit(tab, text) if url is None else deliver(url, tab)
-        print(f"{outcome}, submitted {len(text)} characters")
+        print(submit(tab, text))
         return 0
     finally:
         try:
@@ -334,10 +349,7 @@ def self_test():
     assert not is_grok("https://grok.com.evil.example/")
     assert not is_grok("https://example.com/?q=grok.com")
     assert prompt("a b") == "Please comment on this text snippet:\na b"
-    assert quote_query(prompt("a b")) == "https://grok.com/?q=" + urllib.parse.quote(prompt("a b"), safe="")
-    assert quote_query("a b") == "https://grok.com/?q=a%20b"
-    assert quote_query("&") == "https://grok.com/?q=%26"
-    assert quote_query("x" * (QUERY_LIMIT + 1)) is None
+    assert locator("12|3\n") == ("12", "3")
 
     original = read_text()
     _, saved = snapshot()
@@ -354,7 +366,11 @@ def self_test():
     tab = find_tab()
     if tab is None:
         raise SystemExit("self-test: Chrome has no grok.com tab")
-    print(f"self-test ok, grok tab window {tab[0]} index {tab[1]}")
+    # Reads the tab without navigating it: loading, moved (not in front), or loaded.
+    state = chrome(TAB_STATE, tab=tab)
+    if state not in ("loading", "moved") and not state.startswith("loaded|"):
+        raise SystemExit(f"self-test: unexpected tab state {state!r}")
+    print(f"self-test ok, grok tab window {tab[0]} index {tab[1]}, state {state.partition('|')[0]}")
     return 0
 
 

@@ -92,9 +92,43 @@ public sealed class AskGrokCommand : PluginDynamicCommand
         }
 
         process.StandardInput.WriteLine("go");
+        process.StandardInput.Flush();
+
+        // The helper either asks for the paste once Grok is in front, or
+        // finishes without one (no selection, or Grok never came up).
+        var request = Task.Run(() => process.StandardOutput.ReadLine());
+        if (!request.Wait(TimeSpan.FromSeconds(20)))
+        {
+            Stop(process);
+            Log.Error("Ask Grok timed out waiting for Grok");
+            return;
+        }
+
+        var output = new StringBuilder();
+        if (request.Result == "paste")
+        {
+            var reply = "pasted";
+            try
+            {
+                Plugin.KeyboardApi.SendShortcut('v', ModifierKey.Command, 0);
+                // Gives the composer time to take the paste before submitting it.
+                Thread.Sleep(TimeSpan.FromMilliseconds(250));
+                Plugin.KeyboardApi.SendShortcut(VirtualKeyCode.Return, ModifierKey.None, 0);
+            }
+            catch (Exception error)
+            {
+                reply = $"failed {error.Message}";
+            }
+            process.StandardInput.WriteLine(reply);
+        }
+        else if (request.Result is not null)
+        {
+            output.AppendLine(request.Result);
+        }
         process.StandardInput.Close();
+
         var finished = Task.Run(() => process.StandardOutput.ReadToEnd());
-        if (!finished.Wait(TimeSpan.FromSeconds(20)))
+        if (!finished.Wait(TimeSpan.FromSeconds(5)))
         {
             Stop(process);
             Log.Error("Ask Grok timed out");
@@ -102,11 +136,12 @@ public sealed class AskGrokCommand : PluginDynamicCommand
         }
 
         process.WaitForExit(2000);
-        var output = finished.Result.Trim();
-        if (process.ExitCode != 0 || errors.Length > 0)
-            Log.Error($"Ask Grok: {output} {errors}".Trim());
+        output.Append(finished.Result);
+        var summary = output.ToString().Trim();
+        if (process.ExitCode != 0 || errors.Length > 0 || summary.Contains("prompt not sent"))
+            Log.Error($"Ask Grok: {summary} {errors}".Trim());
         else
-            Log.Info($"Ask Grok: {output}");
+            Log.Info($"Ask Grok: {summary}");
     }
 
     private static void Stop(Process process)

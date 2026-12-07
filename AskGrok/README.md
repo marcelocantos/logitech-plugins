@@ -6,14 +6,20 @@ on this text snippet:". The key draws the Grok spiral.
 
 Chrome is the browser. When a tab is already on grok.com or grok.x.ai, the
 action reuses it: the newest front window wins, and an active Grok tab in
-that window wins over another Grok tab. The tab opens
-`https://grok.com/?q=` with that prelude and the selection, which Grok
-submits on load. A new tab is opened only when Chrome has no Grok tab, or
-when Chrome cannot be controlled. With no selection, the existing tab is focused and nothing is
-submitted. The previous clipboard is restored.
+that window wins over another Grok tab. That tab is brought to the front and
+opened on a new chat. A new tab is opened only when Chrome has no Grok tab.
 
-A selection that does not fit in a URL is pasted into a fresh Grok composer
-in that same tab.
+Once Chrome reports the page has loaded and the tab is still in front, the
+prompt goes on the clipboard and the plugin sends Cmd+V and Return through the
+Logi service. The prompt never travels in a URL, so Grok submits it without
+asking for confirmation. If the tab is closed, moved, or another app comes to
+the front first, nothing is pasted and the plugin log says why. With no
+selection, the existing tab is focused and nothing is submitted. The previous
+clipboard is restored.
+
+The keystrokes use the permission the Logi Plugin Service already holds for
+its own key actions. The helper only drives Chrome through AppleScript and
+needs no Accessibility permission of its own.
 
 ## Local installation
 
