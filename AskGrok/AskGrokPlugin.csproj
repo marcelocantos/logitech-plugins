@@ -9,7 +9,7 @@
   </PropertyGroup>
   <ItemGroup>
     <EmbeddedResource Include="Icons/*.png" />
-    <None Include="ask_grok.py" CopyToOutputDirectory="PreserveNewest" />
+    <EmbeddedResource Include="ask_grok.py" LogicalName="AskGrokPlugin.ask_grok.py" />
     <Reference Include="PluginApi">
       <HintPath>$(PluginApiDir)/PluginApi.dll</HintPath>
       <Private>false</Private>

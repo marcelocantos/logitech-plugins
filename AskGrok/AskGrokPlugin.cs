@@ -36,11 +36,16 @@ public sealed class AskGrokCommand : PluginDynamicCommand
 
     private void Ask()
     {
-        var directory = Path.GetDirectoryName(typeof(AskGrokPlugin).Assembly.Location);
-        var script = Path.Combine(directory ?? "", "ask_grok.py");
-        if (!File.Exists(script))
+        // The service loads this assembly without a file location, so the
+        // helper is unpacked from the DLL rather than read from beside it.
+        string script;
+        try
         {
-            Log.Error($"Ask Grok script is missing: {script}");
+            script = UnpackScript();
+        }
+        catch (Exception error) when (error is InvalidOperationException or IOException or UnauthorizedAccessException)
+        {
+            Log.Error($"Ask Grok script is missing: {error.Message}");
             return;
         }
 
@@ -108,6 +113,27 @@ public sealed class AskGrokCommand : PluginDynamicCommand
     {
         try { if (!process.HasExited) process.Kill(entireProcessTree: true); }
         catch (InvalidOperationException) { }
+    }
+
+    private static string UnpackScript()
+    {
+        const string name = "AskGrokPlugin.ask_grok.py";
+        using var resource = typeof(AskGrokPlugin).Assembly.GetManifestResourceStream(name);
+        if (resource is null)
+        {
+            var found = string.Join(", ", typeof(AskGrokPlugin).Assembly.GetManifestResourceNames());
+            throw new InvalidOperationException($"resource {name} is not in the assembly ({found})");
+        }
+
+        using var memory = new MemoryStream();
+        resource.CopyTo(memory);
+        var bytes = memory.ToArray();
+        var directory = Path.Combine(Path.GetTempPath(), "ask-grok");
+        Directory.CreateDirectory(directory);
+        var path = Path.Combine(directory, "ask_grok.py");
+        if (!File.Exists(path) || !File.ReadAllBytes(path).AsSpan().SequenceEqual(bytes))
+            File.WriteAllBytes(path, bytes);
+        return path;
     }
 
     private static string Python()
