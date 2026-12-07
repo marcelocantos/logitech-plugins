@@ -2,8 +2,9 @@
 """Copy the selection and submit it in the existing grok.com tab.
 
 The plugin sends Cmd+C after this process prints ``ready``. A selection that
-changes the clipboard is submitted with ``https://grok.com/?q=``, which Grok
-sends on load. That navigation stays in the Chrome tab already on grok.com.
+changes the clipboard is submitted after the Reply ChatGPT prelude, with
+``https://grok.com/?q=``, which Grok sends on load. That navigation stays in
+the Chrome tab already on grok.com.
 A new tab is opened only when Chrome has none, or when Chrome cannot be
 controlled. No selection focuses the existing tab and does not submit.
 """
@@ -17,6 +18,12 @@ from pathlib import Path
 
 QUERY_LIMIT = 12000
 CHROME_TIMEOUT = 8
+# The prelude typed by the Reply ChatGPT key on the General profile.
+PRELUDE = "Please write a draft reply to the text below:\n"
+
+
+def prompt(text):
+    return PRELUDE + text
 
 
 def is_grok(url):
@@ -67,6 +74,14 @@ def restore(saved):
         objects.append(item)
     if objects:
         board.writeObjects_(objects)
+
+
+def set_text(text):
+    from AppKit import NSPasteboardTypeString
+    board = pasteboard()
+    board.clearContents()
+    if not board.setString_forType_(text, NSPasteboardTypeString):
+        raise RuntimeError("could not place the prompt on the clipboard")
 
 
 def read_text():
@@ -252,7 +267,7 @@ def paste_return():
     )
 
 
-def paste_submit(tab):
+def paste_submit(tab, text):
     """A selection that does not fit in a URL is pasted into a fresh Grok composer."""
     home = "https://grok.com/"
     try:
@@ -262,6 +277,7 @@ def paste_submit(tab):
         detail = str(error).strip() or error.__class__.__name__
         outcome = f"opened a new tab ({detail})"
     time.sleep(1.5)
+    set_text(prompt(text))
     paste_return()
     return outcome
 
@@ -285,10 +301,11 @@ def ask():
                 open_url("https://grok.com/")
                 print(f"opened grok.com ({chrome_down})")
                 return 0
-            url = quote_query(text)
+            url = quote_query(prompt(text))
             if url is None:
                 open_url("https://grok.com/")
                 time.sleep(1.5)
+                set_text(prompt(text))
                 paste_return()
                 print(f"opened grok.com and pasted {len(text)} characters ({chrome_down})")
                 return 0
@@ -298,8 +315,8 @@ def ask():
         if not text:
             print(focus_or_open(tab))
             return 0
-        url = quote_query(text)
-        outcome = paste_submit(tab) if url is None else deliver(url, tab)
+        url = quote_query(prompt(text))
+        outcome = paste_submit(tab, text) if url is None else deliver(url, tab)
         print(f"{outcome}, submitted {len(text)} characters")
         return 0
     finally:
@@ -315,6 +332,8 @@ def self_test():
     assert is_grok("https://grok.x.ai/chat")
     assert not is_grok("https://grok.com.evil.example/")
     assert not is_grok("https://example.com/?q=grok.com")
+    assert prompt("a b") == "Please write a draft reply to the text below:\na b"
+    assert quote_query(prompt("a b")) == "https://grok.com/?q=" + urllib.parse.quote(prompt("a b"), safe="")
     assert quote_query("a b") == "https://grok.com/?q=a%20b"
     assert quote_query("&") == "https://grok.com/?q=%26"
     assert quote_query("x" * (QUERY_LIMIT + 1)) is None
