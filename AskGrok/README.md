@@ -1,9 +1,8 @@
 # Ask Grok
 
 **Ask Grok** is a General action for the MX Creative Keypad. It copies the
-current selection and submits it to Grok after the Reply ChatGPT prelude,
-"Please write a draft reply to the text below:". The key draws the Grok
-spiral.
+current selection and submits it to Grok after the prelude "Please comment
+on this text snippet:". The key draws the Grok spiral.
 
 Chrome is the browser. When a tab is already on grok.com or grok.x.ai, the
 action reuses it: the newest front window wins, and an active Grok tab in

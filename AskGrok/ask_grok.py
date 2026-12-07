@@ -2,7 +2,7 @@
 """Copy the selection and submit it in the existing grok.com tab.
 
 The plugin sends Cmd+C after this process prints ``ready``. A selection that
-changes the clipboard is submitted after the Reply ChatGPT prelude, with
+changes the clipboard is submitted after a short prelude asking for comment, with
 ``https://grok.com/?q=``, which Grok sends on load. That navigation stays in
 the Chrome tab already on grok.com.
 A new tab is opened only when Chrome has none, or when Chrome cannot be
@@ -18,8 +18,9 @@ from pathlib import Path
 
 QUERY_LIMIT = 12000
 CHROME_TIMEOUT = 8
-# The prelude typed by the Reply ChatGPT key on the General profile.
-PRELUDE = "Please write a draft reply to the text below:\n"
+# Frames the selection as a complete snippet to comment on, so Grok does not
+# treat a short selection as an unfinished message.
+PRELUDE = "Please comment on this text snippet:\n"
 
 
 def prompt(text):
@@ -332,7 +333,7 @@ def self_test():
     assert is_grok("https://grok.x.ai/chat")
     assert not is_grok("https://grok.com.evil.example/")
     assert not is_grok("https://example.com/?q=grok.com")
-    assert prompt("a b") == "Please write a draft reply to the text below:\na b"
+    assert prompt("a b") == "Please comment on this text snippet:\na b"
     assert quote_query(prompt("a b")) == "https://grok.com/?q=" + urllib.parse.quote(prompt("a b"), safe="")
     assert quote_query("a b") == "https://grok.com/?q=a%20b"
     assert quote_query("&") == "https://grok.com/?q=%26"
