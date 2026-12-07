@@ -8,7 +8,8 @@ new chat and brought to the front. A new tab is opened only when Chrome has
 none. Once the page has loaded and Chrome is still frontmost on that tab, this
 process prints ``paste``. The plugin then sends Cmd+V and Return through the
 Logi service, which already holds the keyboard permission, and answers
-``pasted``. No prompt travels in a URL, so Grok submits without asking for
+``pasted``. The plugin types the prompt's first letter, which moves focus to
+Grok's composer, before the paste. No prompt travels in a URL, so Grok submits without asking for
 confirmation. No selection focuses the existing tab and does not submit. The
 previous clipboard is restored.
 """
@@ -269,11 +270,15 @@ def wait_loaded(tab):
 
 
 def request_paste(text):
-    # Asks the plugin to press Cmd+V and Return while the prompt is on the clipboard.
+    # Grok focuses its composer only when a plain character is typed on the
+    # page; it ignores Cmd+V. The plugin types the prompt's first letter,
+    # which focuses the composer and enters that letter, then pastes the rest
+    # from the clipboard and presses Return.
     if not chrome_frontmost():
         return "Chrome is no longer in front"
-    set_text(prompt(text))
-    print("paste", flush=True)
+    full = prompt(text)
+    set_text(full[1:])
+    print(f"paste {full[0]}", flush=True)
     reply = sys.stdin.readline().strip()
     time.sleep(PASTE_HOLD)
     if reply != "pasted":
@@ -350,6 +355,8 @@ def self_test():
     assert not is_grok("https://example.com/?q=grok.com")
     assert prompt("a b") == "Please comment on this text snippet:\na b"
     assert locator("12|3\n") == ("12", "3")
+    # The lead character is typed as a key, so it must be a plain ASCII letter.
+    assert PRELUDE[0].isascii() and PRELUDE[0].isalpha()
 
     original = read_text()
     _, saved = snapshot()

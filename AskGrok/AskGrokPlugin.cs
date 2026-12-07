@@ -105,11 +105,18 @@ public sealed class AskGrokCommand : PluginDynamicCommand
         }
 
         var output = new StringBuilder();
-        if (request.Result == "paste")
+        if (request.Result is { Length: 7 } line && line.StartsWith("paste ") && char.IsAsciiLetter(line[6]))
         {
             var reply = "pasted";
             try
             {
+                // Grok moves focus to its composer when a plain letter is typed,
+                // and ignores Cmd+V until then. The helper left the rest of the
+                // prompt on the clipboard.
+                var lead = line[6];
+                Plugin.KeyboardApi.SendShortcut(char.ToLowerInvariant(lead),
+                    char.IsUpper(lead) ? ModifierKey.Shift : ModifierKey.None, 0);
+                Thread.Sleep(TimeSpan.FromMilliseconds(150));
                 Plugin.KeyboardApi.SendShortcut('v', ModifierKey.Command, 0);
                 // Gives the composer time to take the paste before submitting it.
                 Thread.Sleep(TimeSpan.FromMilliseconds(250));

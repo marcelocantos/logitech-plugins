@@ -10,7 +10,8 @@ that window wins over another Grok tab. That tab is brought to the front and
 opened on a new chat. A new tab is opened only when Chrome has no Grok tab.
 
 Once Chrome reports the page has loaded and the tab is still in front, the
-prompt goes on the clipboard and the plugin sends Cmd+V and Return through the
+plugin types the prompt's first letter, which moves focus to the message box,
+then pastes the rest with Cmd+V and presses Return through the
 Logi service. The prompt never travels in a URL, so Grok submits it without
 asking for confirmation. If the tab is closed, moved, or another app comes to
 the front first, nothing is pasted and the plugin log says why. With no
