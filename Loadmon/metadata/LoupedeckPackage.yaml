@@ -3,7 +3,7 @@ name: LoadmonConsole
 displayName: Loadmon
 description: Live Mac load meters and process controls.
 pluginFileName: LoadmonConsolePlugin.dll
-version: 0.3.0
+version: 0.4.0
 author: Marcelo Cantos
 copyright: Copyright 2026 Marcelo Cantos
 pluginFolderMac: bin

@@ -3,7 +3,7 @@ name: AskGrok
 displayName: Ask Grok
 description: Send the current selection to Grok.
 pluginFileName: AskGrokPlugin.dll
-version: 0.3.0
+version: 0.4.0
 author: Marcelo Cantos
 copyright: Copyright 2026 Marcelo Cantos
 pluginFolderMac: bin
