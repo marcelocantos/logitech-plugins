@@ -76,7 +76,7 @@ public sealed class T3UsagePlugin : Plugin
                 if (!State.Matches(next))
                 {
                     State = next;
-                    Log.Info($"T3 Usage key updated: {next.Status} {string.Join(", ", next.Meters ?? [])}");
+                    Log.Info($"T3 Usage key updated: {next.Status} {string.Join("; ", next.Columns ?? [])}");
                     Changed?.Invoke();
                 }
             } while (await timer.WaitForNextTickAsync(token).ConfigureAwait(false));
@@ -108,7 +108,12 @@ public sealed class T3UsagePlugin : Plugin
 
 internal sealed record Snapshot(bool Pending, Backend?[]? Backends);
 internal sealed record Backend(string? Provider, string? Status, bool Stale,
-    [property: JsonPropertyName("stale_at")] string? StaleDeadline, Window?[]? Windows)
+    [property: JsonPropertyName("stale_at")] string? StaleDeadline, Window?[]? Windows,
+    string? Driver = null,
+    [property: JsonPropertyName("instance_id")] string? InstanceId = null,
+    [property: JsonPropertyName("display_name")] string? DisplayName = null,
+    [property: JsonPropertyName("accent_color")] string? AccentColor = null,
+    string? Badge = null)
 {
     internal DateTimeOffset? StaleAt =>
         DateTimeOffset.TryParse(StaleDeadline, CultureInfo.InvariantCulture,
@@ -120,10 +125,24 @@ internal sealed record Window(string? Name, string? Model,
     [property: JsonPropertyName("pace_percent")] double? PacePercent, string? Band);
 
 internal sealed record Meter(int? Used = null, double? Pace = null, string? Band = null);
-internal sealed record KeyState(string Status, Meter[]? Meters = null)
+
+// One provider instance: its vendor mark, the corner badge T3 Code shows for it
+// (empty when T3 hides it), and one meter per window slot of its driver.
+internal sealed record Column(string Icon, string Badge, string? Accent, string[] Labels, Meter[] Meters)
+{
+    internal bool Matches(Column other) =>
+        Icon == other.Icon && Badge == other.Badge && Accent == other.Accent &&
+        Labels.SequenceEqual(other.Labels) && Meters.SequenceEqual(other.Meters);
+
+    public override string ToString() =>
+        $"{Icon}{(Badge.Length > 0 ? $"[{Badge}]" : "")} {string.Join(", ", Meters)}";
+}
+
+internal sealed record KeyState(string Status, Column[]? Columns = null)
 {
     internal bool Matches(KeyState other) =>
-        Status == other.Status && (Meters ?? []).SequenceEqual(other.Meters ?? []);
+        Status == other.Status && (Columns ?? []).Length == (other.Columns ?? []).Length &&
+        (Columns ?? []).Zip(other.Columns ?? []).All(pair => pair.First.Matches(pair.Second));
 }
 
 public sealed class LiveUsage : PluginDynamicCommand
